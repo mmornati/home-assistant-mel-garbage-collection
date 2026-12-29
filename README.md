@@ -1,11 +1,9 @@
 # MEL Collecte des déchets
 
-![Version](https://img.shields.io/badge/version-1.2.0-blue)
+[![Version](https://img.shields.io/github/v/release/mmornati/home-assistant-mel-garbage-collection?label=version)](https://github.com/mmornati/home-assistant-mel-garbage-collection/releases/latest)
 [![HACS Custom](https://img.shields.io/badge/HACS-Custom-orange)](https://github.com/hacs/integration)
-![Home Assistant](https://img.shields.io/badge/Home%20Assistant-2024.6%2B-41BDF5?logo=home-assistant&logoColor=white)
-[![Quality Scale: Platinum](https://img.shields.io/badge/quality%20scale-platinum-blue?style=flat-square)](https://developers.home-assistant.io/docs/integration_quality_scale_index)
+![Home Assistant](https://img.shields.io/badge/Home%20Assistant-2024.7%2B-41BDF5?logo=home-assistant&logoColor=white)
 [![Validate](https://github.com/mmornati/home-assistant-mel-garbage-collection/actions/workflows/validate.yaml/badge.svg)](https://github.com/mmornati/home-assistant-mel-garbage-collection/actions/workflows/validate.yaml)
-[![codecov](https://codecov.io/gh/mmornati/home-assistant-mel-garbage-collection/branch/main/graph/badge.svg)](https://codecov.io/gh/mmornati/home-assistant-mel-garbage-collection)
 
 **[Documentation et démonstration en direct](https://mmornati.github.io/home-assistant-mel-garbage-collection/)** · [Vidéo d'une minute](https://mmornati.github.io/home-assistant-mel-garbage-collection/videos/mel-collecte/?lang=fr)
 
@@ -32,7 +30,7 @@
 
 ### Pré-requis
 
-- Home Assistant **2024.6+** (Core, OS ou Supervised)
+- Home Assistant **2024.7+** (Core, OS ou Supervised)
 - Une adresse dans la Métropole Européenne de Lille
 
 ### Installation
@@ -60,17 +58,19 @@ L'intégration crée automatiquement les entités ci-dessous.
 
 | Entité | Type | Description |
 |--------|------|-------------|
-| `calendar.collectes_des_dechets` | Calendrier | Toutes les collectes à venir (90 jours) |
-| `sensor.prochaine_collecte` | Capteur | Prochaine collecte avec attributs détaillés |
-| `sensor.jours_avant_prochaine_collecte` | Capteur | Nombre de jours (entier) avant la prochaine collecte |
-| `sensor.collecte_<type>` | Capteur | Un capteur par type (`dechets_verts`, `emballages`, …) |
-| `sensor.collecte_<type>_dans` | Capteur | Nombre de jours avant la prochaine collecte pour ce type |
-| `sensor.alertes_collecte` | Capteur | Alertes actives du service |
-| `sensor.decheterie_la_plus_proche` | Capteur | Déchèterie la plus proche : distance, horaires du jour, ouverture |
-| `binary_sensor.decheterie_ouverte` | Capteur binaire | Activé quand la déchèterie la plus proche est ouverte |
-| `sensor.prochaine_decheterie_mobile` | Capteur | Prochain passage d'une déchèterie mobile près de l'adresse |
+| `calendar.collectes_mel_collectes_des_dechets` | Calendrier | Toutes les collectes à venir (90 jours par défaut) |
+| `sensor.collectes_mel_prochaine_collecte` | Capteur | Date et heure de la prochaine collecte |
+| `sensor.collectes_mel_jours_avant_prochaine_collecte` | Capteur | Nombre de jours (entier) avant la prochaine collecte |
+| `sensor.collectes_mel_collecte_<type>` | Capteur | Prochain passage pour un type collecté à l'adresse (`ordures_menageres_residuelles`, `emballages_recyclables`…) |
+| `sensor.collectes_mel_collecte_<type>_dans` | Capteur | Nombre de jours avant ce passage |
+| `sensor.collectes_mel_alertes_collecte` | Capteur | Nombre d'informations publiées par la MEL |
+| `sensor.collectes_mel_decheterie_la_plus_proche` | Capteur | Déchèterie la plus proche : distance, horaires du jour, ouverture |
+| `binary_sensor.collectes_mel_decheterie_ouverte` | Capteur binaire | Activé quand la déchèterie la plus proche est ouverte |
+| `sensor.collectes_mel_prochaine_decheterie_mobile` | Capteur | Prochain passage d'une déchèterie mobile près de l'adresse |
 
-**Attributs disponibles** : `types`, `types_friendly`, `couleur` / `couleurs` (couleur du bac : `grey`, `yellow`, `brown`…), `mode`, `debut`, `fin`, `accepted_waste`, `rejected_waste`.
+Ces identifiants sont ceux d'une installation en français. Ils dépendent de la langue choisie et du nom de l'appareil : les vôtres sont visibles sur la page de l'appareil **Collectes MEL**.
+
+**Attributs des capteurs de collecte** : `types`, `types_friendly`, `couleur` / `couleurs` (couleur du bac : `grey`, `yellow`, `brown`…), `mode`, `debut`, `fin`. Le détail par capteur est dans la [documentation des capteurs](https://mmornati.github.io/home-assistant-mel-garbage-collection/capteurs/).
 
 ### Cartes de tableau de bord
 
@@ -93,7 +93,7 @@ Le calendrier reste compatible avec [Trash Card](https://github.com/idaho/hassio
 ```yaml
 type: custom:trash-card
 entities:
-  - calendar.collectes_des_dechets
+  - calendar.collectes_mel_collectes_des_dechets
 next_days: 120
 pattern:
   - label: Ordures ménagères
@@ -146,7 +146,7 @@ Ce choix est indépendant de la langue de Home Assistant : une instance en angla
 
 L'intégration déclenche un événement natif `mel_collecte.collection_upcoming` lorsqu'une collecte approche, idéal pour vos automatisations sans nécessiter de modèles (templates) complexes.
 
-* Le délai de déclenchement (par défaut : 24h avant la collecte) est modifiable via le service `mel_collecte.set_collection_offset`.
+* Le délai de déclenchement (par défaut : 24 h avant la collecte, de 1 à 168 h) est modifiable via le service `mel_collecte.set_collection_offset`. Il est conservé après un redémarrage.
 * Les données de l'événement incluent : `collection_id`, `garbage_types`, `garbage_types_friendly`, `start`, `hours_until`, etc.
 
 ---
@@ -155,13 +155,17 @@ L'intégration déclenche un événement natif `mel_collecte.collection_upcoming
 
 ```mermaid
 graph LR
-    HA[Home Assistant] -->|config_flow| UI[Interface HA]
-    UI -->|address| GEO[API Géocodage<br/>api.publidata.io]
-    GEO -->|address_id| SEARCH[API Recherche<br/>api.publidata.io]
-    SEARCH -->|schedules| PARSE[Parser<br/>opening_hours]
-    PARSE -->|events| CAL[(Calendrier<br/>Google/CalDAV)]
-    SEARCH -->|alerts| ALERT[(Capteur<br/>Alertes)]
-    PARSE -->|sensors| SENS[Capteurs<br/>par type]
+    UI[Formulaire d'ajout] -->|adresse| GEO[Géocodage<br/>api.publidata.io]
+    GEO -->|address_id| SEARCH[Recherche<br/>api.publidata.io]
+    SEARCH -->|créneaux| PARSE[parser.py]
+    SEARCH -->|lieux| FAC[facilities.py<br/>opening_hours.py]
+    SEARCH -->|alertes| COORD
+    PARSE -->|collectes| COORD[Coordinateur]
+    FAC -->|déchèteries, points d'apport| COORD
+    COORD --> CAL[Calendrier]
+    COORD --> SENS[Capteurs]
+    COORD -->|websocket| CARDS[Cartes du tableau de bord]
+    COORD -->|événement| AUTO[Automatisations]
 ```
 
 L'intégration interroge l'API Publidata au démarrage puis **toutes les semaines** (intervalle configurable). Les capteurs recalculent leur état à partir des données en mémoire, sans nouvelle requête.
@@ -176,21 +180,26 @@ Le site se construit avec MkDocs : `pip install -r docs/requirements.txt`, puis 
 
 ### Structure du projet
 
-```mermaid
-graph TD
-    ROOT[home-assistant-mel-garbage-collection] --> CC[custom_components/]
-    ROOT --> TESTS[tests/]
-    CC --> MEL[mel_collecte/]
-    MEL --> INIT[__init__.py<br/>Entry points]
-    MEL --> CONFIG[config_flow.py<br/>UI wizard]
-    MEL --> API[api.py<br/>Publidata client]
-    MEL --> COORD[coordinator.py<br/>Data refresh]
-    MEL --> PARSER[parser.py<br/>Schedule parsing]
-    MEL --> CAL[calendar.py<br/>Calendar platform]
-    MEL --> SENS[sensor.py<br/>Sensor platform]
-    MEL --> CONST[const.py<br/>Constants]
-    TESTS --> TEST_API[test_api.py]
-    TESTS --> TEST_PARSER[test_parser.py]
+```text
+custom_components/mel_collecte/
+├── __init__.py          Démarrage, services, événement de rappel
+├── config_flow.py       Formulaire d'ajout et options
+├── api.py               Client Publidata (réessais, délais)
+├── coordinator.py       Lecture périodique et mise en forme des données
+├── parser.py            Créneaux de collecte -> occurrences
+├── opening_hours.py     Horaires d'ouverture (format OpenStreetMap)
+├── facilities.py        Déchèteries et points d'apport, distances, état
+├── calendar.py          Calendrier
+├── sensor.py            Capteurs
+├── binary_sensor.py     Déchèterie ouverte
+├── dashboard.py         Données des cartes (commande websocket)
+├── blueprints.py        Installation des modèles d'automatisation
+├── blueprints/          Les deux modèles (YAML)
+├── frontend/            Les quatre cartes (JavaScript, sans compilation)
+└── translations/        Français et anglais
+tests/                   Tests unitaires (pytest)
+scripts/ci/              Outils des workflows GitHub
+docs/                    Site de documentation (MkDocs)
 ```
 
 ### Setup local
@@ -222,9 +231,19 @@ make format    # Appliquer black
 3. **Alertes** — `GET /v2/search?types[]=Alert&states[]=visible&address_id=<id>`
 4. **Lieux** — `GET /v2/search?types[]=Facility&facility_types[]=<type>` (déchèteries, déchèteries mobiles, composteurs, bornes à verre)
 
-### Parsing des horaires
+### Lecture des horaires
 
-Le parser (`parser.py`) convertit les chaînes `opening_hours` (ex: `week 1-52/2 Th 05:50-12:50`) en événements calendario. Chaque créneau devient un événement `RRULE` avec récurrence bimensuelle.
+`parser.py` convertit les créneaux publiés par la MEL en occurrences datées, sur l'horizon configuré. Le format est celui des horaires d'OpenStreetMap, avec un rythme en semaines :
+
+| Créneau publié | Lecture |
+|---|---|
+| `Th 13:15-20:15` | Tous les jeudis |
+| `Tu,Fr 18:30-23:59` | Les mardis et les vendredis |
+| `week 1-53/2 We 05:00-13:00` | Un mercredi sur deux (semaines impaires) |
+| `2027 week 1-53/2 Th 05:50-12:50` | Le même rythme, pour l'année 2027 seulement |
+| `2026 Dec 31 05:50-12:50` | Une collecte exceptionnelle, un seul jour |
+
+`opening_hours.py` lit de la même façon les horaires des déchèteries (été et hiver, n-ième dimanche du mois, jours fériés, fermetures datées). Les heures publiées sont locales ; elles sont converties en UTC pour Home Assistant.
 
 ### Contribution
 
@@ -247,7 +266,7 @@ Le parser (`parser.py`) convertit les chaînes `opening_hours` (ex: `week 1-52/2
 
 ## Documentation en anglais
 
-Pour la documentation complète en anglais, consultez [`docs/en/user_guide.md`](docs/en/user_guide.md).
+Un guide en anglais est disponible : [`docs/en/user_guide.md`](docs/en/user_guide.md).
 
 ---
 

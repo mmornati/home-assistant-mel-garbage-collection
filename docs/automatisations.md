@@ -64,7 +64,7 @@ Pour deux rappels (la veille au soir et le matin même), créez deux automatisat
 
 ## L'événement de rappel
 
-Avant chaque collecte, l'intégration déclenche l'événement `mel_collecte.collection_upcoming`. Par défaut 24 heures avant ; le service `mel_collecte.set_collection_offset` change ce délai.
+Avant chaque collecte, l'intégration déclenche l'événement `mel_collecte.collection_upcoming`. Par défaut 24 heures avant ; le service `mel_collecte.set_collection_offset` change ce délai (de 1 à 168 heures), et le réglage est conservé après un redémarrage. Un rappel déjà émis n'est pas renvoyé si Home Assistant redémarre avant la collecte.
 
 !!! warning "Versions jusqu'à la 1.6.0"
     L'événement n'y était émis qu'au moment où l'intégration relisait les données de la MEL, une fois par semaine par défaut : un rappel pouvait donc ne jamais partir. Les versions suivantes le vérifient chaque minute. Les modèles ci-dessus ne dépendent pas de cet événement.

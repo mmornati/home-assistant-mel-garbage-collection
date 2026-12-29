@@ -16,9 +16,9 @@ Chaque adresse crée un appareil **Collectes MEL**. Les identifiants exacts des 
 | **Jours avant prochaine collecte** | Nombre de jours, `0` le jour même | `next_collection_date`, `next_collection_type` |
 | **Collecte *type*** | Prochain passage pour ce type de déchet | `couleur`, `debut`, `fin` |
 | **Collecte *type* dans** | Nombre de jours avant ce passage | `prochaine_collecte`, `type_libelle`, `couleur` |
-| **Alertes collecte** | Nombre d'informations publiées par la MEL | `alerts`, `last_alert_name`, `last_alert_message` |
+| **Alertes collecte** | Nombre d'informations publiées par la MEL | `alerts`, `last_alert_name`, `last_alert_message` (HTML), `last_alert_text` (texte seul) |
 
-Un capteur est créé pour chaque type de déchet collecté à votre adresse. Les codes utilisés par la MEL :
+Un capteur est créé pour chaque type de déchet qui a un passage à votre adresse. Les déchets à déposer soi-même (piles, textiles, pneus…) n'ont pas de capteur : ils sont décrits dans la carte **Guide du tri**. Les codes utilisés par la MEL :
 
 | Code | Type | Bac |
 |---|---|---|
@@ -44,9 +44,9 @@ Les horaires suivent ceux publiés par la MEL (été et hiver, dimanche matin). 
 
 | Service | Rôle |
 |---|---|
-| `mel_collecte.force_refresh` | Relit tout de suite les données de la MEL. Paramètre facultatif `entry_id` pour une seule adresse |
-| `mel_collecte.set_collection_offset` | Règle le délai de l'événement de rappel : `hours_before`, 24 par défaut |
+| `mel_collecte.force_refresh` | Relit tout de suite les données de la MEL. Paramètre facultatif `entry_id` pour une seule adresse ; un identifiant inconnu est refusé |
+| `mel_collecte.set_collection_offset` | Règle le délai de l'événement de rappel : `hours_before`, de 1 à 168, 24 par défaut. Le réglage est conservé après un redémarrage |
 
 ## D'où viennent les données
 
-L'intégration lit la plateforme Publidata, celle qui alimente la page « déchets » du site de la MEL. Trois lectures par mise à jour pour les collectes (adresse, collectes, alertes) et quatre pour les lieux (déchèteries, déchèteries mobiles, composteurs, bornes à verre). Par défaut, cela arrive une fois par semaine. Aucun compte n'est nécessaire et rien n'est envoyé d'autre que l'adresse saisie.
+L'intégration lit la plateforme Publidata, celle qui alimente la page « déchets » du site de la MEL. L'adresse est localisée une fois, au démarrage. Chaque mise à jour fait ensuite deux lectures pour les collectes (collectes, alertes) et quatre pour les lieux (déchèteries, déchèteries mobiles, composteurs, bornes à verre). Par défaut, cela arrive une fois par semaine. Aucun compte n'est nécessaire ; seuls l'adresse saisie, sa position et son code postal sont envoyés à Publidata.
