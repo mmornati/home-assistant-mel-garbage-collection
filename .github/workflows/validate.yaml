@@ -124,9 +124,9 @@ jobs:
           python3 -m pip install bandit safety
           python3 -m pip install -r requirements-dev.txt
 
+      # medium and high findings fail the job; low ones are only listed
       - name: Run Bandit security scan
-        run: bandit -r custom_components/mel_collecte
-        continue-on-error: true
+        run: bandit -r custom_components/mel_collecte -ll
 
       - name: Check dependencies for vulnerabilities
         run: safety check --json || true
