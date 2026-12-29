@@ -3,8 +3,9 @@
 from __future__ import annotations
 
 import asyncio
+import logging
+
 import voluptuous as vol
-from aiohttp import ClientError
 from homeassistant import config_entries
 from homeassistant.const import CONF_ADDRESS
 from homeassistant.core import callback
@@ -20,8 +21,35 @@ from .const import (
     DEFAULT_VISIBLE_TYPES,
     DOMAIN,
     LANGUAGE_CHOICES,
+    MAX_LOOKAHEAD_DAYS,
+    MAX_UPDATE_INTERVAL,
+    MIN_LOOKAHEAD_DAYS,
+    MIN_UPDATE_INTERVAL,
     get_entry_language,
 )
+
+LOGGER = logging.getLogger(__name__)
+
+# Délai accordé à une lecture de la MEL pendant la saisie de l'adresse
+FLOW_TIMEOUT = 20
+
+
+def _user_schema(defaults: dict | None = None) -> vol.Schema:
+    """Formulaire d'ajout ; `defaults` rappelle la saisie après une erreur."""
+    defaults = defaults or {}
+    address = (
+        vol.Required(CONF_ADDRESS, default=defaults[CONF_ADDRESS])
+        if defaults.get(CONF_ADDRESS)
+        else vol.Required(CONF_ADDRESS)
+    )
+    return vol.Schema(
+        {
+            address: str,
+            vol.Optional(
+                CONF_LANGUAGE, default=defaults.get(CONF_LANGUAGE, DEFAULT_LANGUAGE)
+            ): vol.In(LANGUAGE_CHOICES),
+        }
+    )
 
 
 class MelCollecteConfigFlow(config_entries.ConfigFlow, domain=DOMAIN):  # type: ignore[call-arg]
@@ -31,72 +59,61 @@ class MelCollecteConfigFlow(config_entries.ConfigFlow, domain=DOMAIN):  # type: 
 
     async def async_step_user(self, user_input: dict | None = None):
         if user_input is None:
-            return self.async_show_form(
-                step_id="user",
-                data_schema=vol.Schema(
-                    {
-                        vol.Required(CONF_ADDRESS): str,
-                        vol.Optional(CONF_LANGUAGE, default=DEFAULT_LANGUAGE): vol.In(
-                            LANGUAGE_CHOICES
-                        ),
-                    }
-                ),
-            )
+            return self.async_show_form(step_id="user", data_schema=_user_schema())
 
-        await self.async_set_unique_id(user_input[CONF_ADDRESS])
+        address = user_input[CONF_ADDRESS].strip()
+        await self.async_set_unique_id(address)
         self._abort_if_unique_id_configured()
 
-        session = async_get_clientsession(self.hass)
-        api = MelCollecteAPI(session)
-
-        try:
-            feature = await asyncio.wait_for(
-                api.geocode_address(user_input[CONF_ADDRESS]), timeout=20
+        error = await self._async_check_address(address)
+        if error:
+            # le formulaire revient avec la saisie : rien n'est à retaper
+            return self.async_show_form(
+                step_id="user",
+                data_schema=_user_schema(user_input),
+                errors={"base": error},
             )
-        except asyncio.TimeoutError:
-            return self.async_abort(reason="cannot_connect")
-        except ClientError:
-            return self.async_abort(reason="cannot_connect")
-
-        if feature is None:
-            return self.async_abort(reason="address_not_found")
-
-        properties = feature.get("properties", {})
-        address_id = properties.get("id")
-        if not address_id:
-            return self.async_abort(reason="outside_coverage")
-
-        geometry = feature.get("geometry", {})
-        coordinates = geometry.get("coordinates", [])
-        lat = coordinates[1] if len(coordinates) >= 2 else None
-        lon = coordinates[0] if len(coordinates) >= 2 else None
-
-        try:
-            collections = await asyncio.wait_for(
-                api.fetch_waste_collections(
-                    instance_id=DEFAULT_INSTANCE_ID,
-                    address_id=address_id,
-                    lat=lat,
-                    lon=lon,
-                ),
-                timeout=20,
-            )
-        except asyncio.TimeoutError:
-            return self.async_abort(reason="cannot_connect")
-        except ClientError:
-            return self.async_abort(reason="cannot_connect")
-
-        if not collections:
-            return self.async_abort(reason="outside_coverage")
 
         return self.async_create_entry(
-            title=user_input[CONF_ADDRESS],
+            title=address,
             data={
-                "address": user_input[CONF_ADDRESS],
+                "address": address,
                 "instance_id": DEFAULT_INSTANCE_ID,
                 CONF_LANGUAGE: user_input.get(CONF_LANGUAGE, DEFAULT_LANGUAGE),
             },
         )
+
+    async def _async_check_address(self, address: str) -> str | None:
+        """Vérifie que la MEL collecte à cette adresse ; renvoie le code d'erreur."""
+        api = MelCollecteAPI(async_get_clientsession(self.hass))
+        try:
+            feature = await asyncio.wait_for(
+                api.geocode_address(address), timeout=FLOW_TIMEOUT
+            )
+            if feature is None:
+                return "address_not_found"
+
+            address_id = (feature.get("properties") or {}).get("id")
+            if not address_id:
+                return "outside_coverage"
+
+            coordinates = (feature.get("geometry") or {}).get("coordinates") or []
+            has_position = isinstance(coordinates, list) and len(coordinates) >= 2
+            collections = await asyncio.wait_for(
+                api.fetch_waste_collections(
+                    instance_id=DEFAULT_INSTANCE_ID,
+                    address_id=address_id,
+                    lat=coordinates[1] if has_position else None,
+                    lon=coordinates[0] if has_position else None,
+                ),
+                timeout=FLOW_TIMEOUT,
+            )
+        except Exception as err:  # pylint: disable=broad-except
+            # réseau coupé, délai dépassé, erreur ou réponse inattendue de la MEL
+            LOGGER.warning("Vérification de l'adresse impossible : %s", err)
+            return "cannot_connect"
+
+        return None if collections else "outside_coverage"
 
     @staticmethod
     @callback
@@ -128,13 +145,19 @@ class MelCollecteOptionsFlow(config_entries.OptionsFlowWithConfigEntry):
                         default=self.config_entry.options.get(
                             "update_interval", DEFAULT_UPDATE_INTERVAL
                         ),
-                    ): int,
+                    ): vol.All(
+                        vol.Coerce(int),
+                        vol.Range(min=MIN_UPDATE_INTERVAL, max=MAX_UPDATE_INTERVAL),
+                    ),
                     vol.Optional(
                         "lookahead_days",
                         default=self.config_entry.options.get(
                             "lookahead_days", DEFAULT_LOOKAHEAD_DAYS
                         ),
-                    ): int,
+                    ): vol.All(
+                        vol.Coerce(int),
+                        vol.Range(min=MIN_LOOKAHEAD_DAYS, max=MAX_LOOKAHEAD_DAYS),
+                    ),
                     vol.Optional(
                         "visible_types",
                         default=",".join(

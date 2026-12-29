@@ -42,8 +42,8 @@ class TestMelCollecteConfigFlow:
             flow = MelCollecteConfigFlow(mock_hass)
             result = await flow.async_step_user({"address": "Invalid Address"})
 
-        assert result["type"] == "abort"
-        assert result["reason"] == "address_not_found"
+        assert result["type"] == "form"
+        assert result["errors"] == {"base": "address_not_found"}
 
     @pytest.mark.asyncio
     async def test_address_without_id_aborts_outside_coverage(
@@ -70,8 +70,8 @@ class TestMelCollecteConfigFlow:
                 {"address": "38 rue marcel sembat paris"}
             )
 
-        assert result["type"] == "abort"
-        assert result["reason"] == "outside_coverage"
+        assert result["type"] == "form"
+        assert result["errors"] == {"base": "outside_coverage"}
 
     @pytest.mark.asyncio
     async def test_valid_mel_address_creates_entry(self, mock_hass, mock_session):
@@ -126,8 +126,8 @@ class TestMelCollecteConfigFlow:
                 {"address": "38 rue marcel sembat paris"}
             )
 
-        assert result["type"] == "abort"
-        assert result["reason"] == "outside_coverage"
+        assert result["type"] == "form"
+        assert result["errors"] == {"base": "outside_coverage"}
 
     @pytest.mark.asyncio
     async def test_network_error_aborts_with_cannot_connect(self, mock_hass):
@@ -147,8 +147,8 @@ class TestMelCollecteConfigFlow:
             flow = MelCollecteConfigFlow(mock_hass)
             result = await flow.async_step_user({"address": "Lille"})
 
-        assert result["type"] == "abort"
-        assert result["reason"] == "cannot_connect"
+        assert result["type"] == "form"
+        assert result["errors"] == {"base": "cannot_connect"}
 
     @pytest.mark.asyncio
     async def test_timeout_error_aborts_with_cannot_connect(self, mock_hass):
@@ -168,8 +168,8 @@ class TestMelCollecteConfigFlow:
             flow = MelCollecteConfigFlow(mock_hass)
             result = await flow.async_step_user({"address": "Lille"})
 
-        assert result["type"] == "abort"
-        assert result["reason"] == "cannot_connect"
+        assert result["type"] == "form"
+        assert result["errors"] == {"base": "cannot_connect"}
 
     @pytest.mark.asyncio
     async def test_timeout_on_fetch_collections_aborts(self, mock_hass):
@@ -195,8 +195,8 @@ class TestMelCollecteConfigFlow:
             flow = MelCollecteConfigFlow(mock_hass)
             result = await flow.async_step_user({"address": "Lille"})
 
-        assert result["type"] == "abort"
-        assert result["reason"] == "cannot_connect"
+        assert result["type"] == "form"
+        assert result["errors"] == {"base": "cannot_connect"}
 
     @pytest.mark.asyncio
     async def test_client_error_on_fetch_collections_aborts(self, mock_hass):
@@ -222,5 +222,92 @@ class TestMelCollecteConfigFlow:
             flow = MelCollecteConfigFlow(mock_hass)
             result = await flow.async_step_user({"address": "Lille"})
 
-        assert result["type"] == "abort"
-        assert result["reason"] == "cannot_connect"
+        assert result["type"] == "form"
+        assert result["errors"] == {"base": "cannot_connect"}
+
+
+class TestFlowErrors:
+    """Erreurs remontées par le client de la MEL pendant la saisie."""
+
+    async def _submit(self, api):
+        with patch(
+            "custom_components.mel_collecte.config_flow.async_get_clientsession",
+            return_value=MagicMock(),
+        ), patch(
+            "custom_components.mel_collecte.config_flow.MelCollecteAPI",
+            return_value=api,
+        ):
+            flow = MelCollecteConfigFlow(MagicMock())
+            return await flow.async_step_user(
+                {"address": "  5 rue de Lille, Lille ", "language": "en"}
+            )
+
+    @pytest.mark.asyncio
+    @pytest.mark.parametrize("error_name", ["TransientError", "PermanentError"])
+    async def test_api_error_shows_cannot_connect(self, error_name):
+        """Hors ligne ou erreur 500 : le formulaire revient, sans « erreur inconnue »."""
+        from custom_components.mel_collecte import const
+
+        api = MagicMock()
+        api.geocode_address = AsyncMock(side_effect=getattr(const, error_name)("boom"))
+        result = await self._submit(api)
+        assert result["type"] == "form"
+        assert result["errors"] == {"base": "cannot_connect"}
+
+    @pytest.mark.asyncio
+    async def test_unexpected_answer_shows_cannot_connect(self):
+        api = MagicMock()
+        api.geocode_address = AsyncMock(return_value={"properties": {"id": "X"}})
+        api.fetch_waste_collections = AsyncMock(side_effect=ValueError("pas du JSON"))
+        result = await self._submit(api)
+        assert result["errors"] == {"base": "cannot_connect"}
+
+    @pytest.mark.asyncio
+    async def test_address_is_trimmed(self):
+        api = MagicMock()
+        api.geocode_address = AsyncMock(
+            return_value={
+                "geometry": {"coordinates": [3.0, 50.6]},
+                "properties": {"id": "X"},
+            }
+        )
+        api.fetch_waste_collections = AsyncMock(return_value=[{"id": 1}])
+        result = await self._submit(api)
+        assert result["type"] == "create_entry"
+        assert result["title"] == "5 rue de Lille, Lille"
+        assert result["data"]["language"] == "en"
+
+
+class TestOptionsBounds:
+    """Un intervalle nul ferait interroger la MEL en boucle."""
+
+    def _schema(self):
+        from custom_components.mel_collecte.config_flow import MelCollecteOptionsFlow
+
+        flow = MelCollecteOptionsFlow.__new__(MelCollecteOptionsFlow)
+        flow.config_entry = MagicMock(options={}, data={})
+        flow.async_show_form = lambda **kwargs: kwargs
+        import asyncio
+
+        return asyncio.run(flow.async_step_init())["data_schema"]
+
+    @pytest.mark.parametrize(
+        "values",
+        [
+            {"update_interval": 0},
+            {"update_interval": -1},
+            {"update_interval": 31},
+            {"lookahead_days": 0},
+            {"lookahead_days": 100000},
+        ],
+    )
+    def test_out_of_range_is_refused(self, values):
+        import voluptuous as vol
+
+        with pytest.raises(vol.Invalid):
+            self._schema()(values)
+
+    def test_defaults_are_accepted(self):
+        result = self._schema()({})
+        assert result["update_interval"] == 7
+        assert result["lookahead_days"] == 90

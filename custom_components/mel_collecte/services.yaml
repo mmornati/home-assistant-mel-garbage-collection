@@ -16,7 +16,7 @@ set_collection_offset:
       name: "Heures avant la collecte"
       description: "Nombre d'heures (par défaut: 24)."
       example: "24"
-      required: true
+      default: 24
       selector:
         number:
           min: 1

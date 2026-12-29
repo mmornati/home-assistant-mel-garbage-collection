@@ -109,6 +109,11 @@ def test_next_mobile_visit():
     place, start, end = next_mobile_visit(places, datetime(2026, 6, 20, 15, 0))
     assert place["name"] == "Déchèterie mobile de Lomme 2"
     assert end == datetime(2026, 6, 20, 17, 0)
+    # le début est celui du passage, pas l'instant de la lecture : sinon
+    # l'état du capteur changerait toutes les trente secondes
+    assert start < datetime(2026, 6, 20, 15, 0)
+    again = next_mobile_visit(places, datetime(2026, 6, 20, 15, 30))
+    assert again[1] == start
 
     assert next_mobile_visit([], datetime(2026, 6, 1)) is None
 

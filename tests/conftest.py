@@ -247,6 +247,80 @@ calendar_module.CalendarEntity = CalendarEntity
 calendar_module.CalendarEvent = CalendarEvent
 components.calendar = calendar_module
 
+# ----- homeassistant.exceptions --------------------------------------------
+exceptions_module = _ensure_module("homeassistant.exceptions")
+
+
+class ServiceValidationError(Exception):
+    """Erreur de saisie dans un appel de service."""
+
+
+exceptions_module.ServiceValidationError = ServiceValidationError
+ha.exceptions = exceptions_module
+
+# ----- homeassistant.helpers.storage ---------------------------------------
+storage_module = _ensure_module("homeassistant.helpers.storage")
+
+
+class Store:
+    """Stub : garde en mémoire ce qui serait écrit sur disque."""
+
+    saved: dict[str, Any] = {}
+
+    def __class_getitem__(cls, _item):  # pragma: no cover
+        return cls
+
+    def __init__(self, hass, version, key) -> None:
+        self.key = key
+
+    async def async_load(self):
+        return Store.saved.get(self.key)
+
+    async def async_save(self, data) -> None:
+        Store.saved[self.key] = data
+
+    def async_delay_save(self, data_func, delay=0) -> None:
+        Store.saved[self.key] = data_func()
+
+    async def async_remove(self) -> None:
+        Store.saved.pop(self.key, None)
+
+
+storage_module.Store = Store
+helpers.storage = storage_module
+
+# ----- homeassistant.helpers.entity_registry -------------------------------
+entity_registry_module = _ensure_module("homeassistant.helpers.entity_registry")
+
+
+class _EntityRegistry:
+    """Stub : un registre dont les tests remplissent la liste."""
+
+    def __init__(self) -> None:
+        self.items: list[Any] = []
+        self.removed: list[str] = []
+
+    def async_remove(self, entity_id: str) -> None:
+        self.removed.append(entity_id)
+
+
+def _registry_async_get(hass):
+    registry = getattr(hass, "entity_registry_stub", None)
+    if not isinstance(registry, _EntityRegistry):
+        registry = _EntityRegistry()
+        try:
+            hass.entity_registry_stub = registry
+        except AttributeError:  # pragma: no cover
+            pass
+    return registry
+
+
+entity_registry_module.async_get = _registry_async_get
+entity_registry_module.async_entries_for_config_entry = lambda registry, entry_id: [
+    item for item in registry.items if item.config_entry_id == entry_id
+]
+helpers.entity_registry = entity_registry_module
+
 # ----- homeassistant.helpers.event -----------------------------------------
 event_module = _ensure_module("homeassistant.helpers.event")
 
@@ -343,21 +417,3 @@ aiohttp_module.ClientConnectorError = ClientConnectorError
 aiohttp_module.ServerDisconnectedError = ServerDisconnectedError
 aiohttp_module.ClientSession = ClientSession
 sys.modules["aiohttp"] = aiohttp_module
-
-# ----- async_timeout stub -------------------------------------------------
-async_timeout_module = types.ModuleType("async_timeout")
-
-
-class timeout:  # pragma: no cover - simple context manager
-    def __init__(self, *_args, **_kwargs):
-        pass
-
-    async def __aenter__(self):
-        return self
-
-    async def __aexit__(self, exc_type, exc, tb):
-        return False
-
-
-async_timeout_module.timeout = timeout
-sys.modules["async_timeout"] = async_timeout_module

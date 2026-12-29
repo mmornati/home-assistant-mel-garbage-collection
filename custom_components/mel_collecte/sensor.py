@@ -43,6 +43,10 @@ async def async_setup_entry(hass: HomeAssistant, entry, async_add_entities):
 
     seen_types: set[str] = set()
     for collection in collections:
+        # une fiche d'apport volontaire (piles, textiles…) n'a pas de passage :
+        # son capteur resterait « inconnu » pour toujours
+        if not collection.get("has_schedule", True):
+            continue
         for garbage_type in collection.get("garbage_types", []):
             if garbage_type in seen_types:
                 continue
@@ -52,7 +56,25 @@ async def async_setup_entry(hass: HomeAssistant, entry, async_add_entities):
             entities.append(MelCollecteTypeSensor(coordinator, entry, garbage_type))
             entities.append(MelCollecteTypeDaysSensor(coordinator, entry, garbage_type))
 
+    _remove_stale_type_sensors(hass, entry, seen_types)
     async_add_entities(entities)
+
+
+def _remove_stale_type_sensors(hass: HomeAssistant, entry, kept: set[str]) -> None:
+    """Retire du registre les capteurs par type qui ne sont plus créés."""
+    from homeassistant.helpers import entity_registry as er
+
+    registry = er.async_get(hass)
+    prefix = f"{entry.entry_id}_type_"
+    wanted = {f"{prefix}{code}" for code in kept}
+    wanted |= {f"{unique_id}_days" for unique_id in wanted}
+    for item in er.async_entries_for_config_entry(registry, entry.entry_id):
+        if (
+            item.domain == "sensor"
+            and item.unique_id.startswith(prefix)
+            and item.unique_id not in wanted
+        ):
+            registry.async_remove(item.entity_id)
 
 
 class MelCollecteBaseSensor(SensorEntity):
@@ -266,13 +288,12 @@ class MelCollecteAlertSensor(MelCollecteBaseSensor):
     @property
     def native_value(self):
         """Retourne le nombre d'alertes actives."""
-        alerts = self._coordinator.data.get("alerts", [])
-        return len(alerts)
+        return len((self._coordinator.data or {}).get("alerts", []))
 
     @property
     def extra_state_attributes(self) -> dict[str, Any]:
         """Retourne les détails des alertes."""
-        alerts = self._coordinator.data.get("alerts", [])
+        alerts = (self._coordinator.data or {}).get("alerts", [])
         if not alerts:
             return {"alerts": []}
 
@@ -284,6 +305,8 @@ class MelCollecteAlertSensor(MelCollecteBaseSensor):
                     "type": alert.get("alert_type"),
                     "type_friendly": alert.get("alert_type_friendly"),
                     "message": alert.get("blurb"),
+                    # le même message sans balises, prêt pour une notification
+                    "text": alert.get("text"),
                     "published_at": alert.get("published_at"),
                     "end_at": alert.get("end_at"),
                 }
@@ -292,6 +315,7 @@ class MelCollecteAlertSensor(MelCollecteBaseSensor):
             "last_alert_name": alerts[0].get("name") if alerts else None,
             "last_alert_type": alerts[0].get("alert_type") if alerts else None,
             "last_alert_message": alerts[0].get("blurb") if alerts else None,
+            "last_alert_text": alerts[0].get("text") if alerts else None,
         }
 
 

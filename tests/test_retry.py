@@ -31,6 +31,9 @@ class FakeResponse:
     async def json(self):
         return self._json
 
+    def release(self):
+        self.released = True
+
     def raise_for_status(self):
         if self.status >= 400:
             raise Exception(f"HTTP {self.status}")

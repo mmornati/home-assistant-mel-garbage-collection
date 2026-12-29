@@ -7,7 +7,6 @@ import logging
 from typing import Any
 
 import aiohttp
-import async_timeout
 from aiohttp import ClientSession
 
 from .const import (
@@ -24,6 +23,8 @@ LOGGER = logging.getLogger(__name__)
 
 
 MAX_GEOCODE_CACHE_SIZE = 100
+# Délai accordé à une requête, lecture de la réponse comprise
+REQUEST_TIMEOUT = 20
 
 # HTTP status codes that should never trigger a retry
 _NON_RETRIABLE_STATUS = {400, 401, 403, 404, 422}
@@ -42,6 +43,21 @@ def _classify_http_error(status: int) -> None:
     # autres 4xx non listés → permanentes par défaut
     if status >= 400:
         raise PermanentError(f"HTTP {status} — erreur permanente, pas de nouvel essai")
+
+
+def _sources(payload: Any) -> list[dict[str, Any]]:
+    """Extrait les résultats d'une recherche, quelle que soit la forme de la réponse."""
+    if not isinstance(payload, dict):
+        return []
+    hits = payload.get("hits")
+    hits_list = hits.get("hits") if isinstance(hits, dict) else None
+    if not isinstance(hits_list, list):
+        return []
+    return [
+        hit["_source"]
+        for hit in hits_list
+        if isinstance(hit, dict) and isinstance(hit.get("_source"), dict)
+    ]
 
 
 class MelCollecteAPI:
@@ -72,15 +88,21 @@ class MelCollecteAPI:
 
         for attempt in range(MAX_RETRIES + 1):
             try:
-                async with async_timeout.timeout(20):
+                async with asyncio.timeout(REQUEST_TIMEOUT):
                     response = await self._session.get(url, params=params)
+                    try:
+                        retry_after_raw = response.headers.get("Retry-After")
+                        status = response.status
+                        payload = await response.json() if status < 400 else None
+                    finally:
+                        # rend la connexion, que la réponse ait été lue ou non
+                        response.release()
 
                 # Gestion HTTP 429 avec Retry-After
-                if response.status == 429:
-                    retry_after_raw = response.headers.get("Retry-After")
+                if status == 429:
                     try:
                         delay = (
-                            min(float(retry_after_raw), RETRY_MAX_DELAY)
+                            min(max(float(retry_after_raw), 0), RETRY_MAX_DELAY)
                             if retry_after_raw
                             else None
                         )
@@ -108,10 +130,10 @@ class MelCollecteAPI:
                     )
 
                 # Gestion des autres erreurs HTTP
-                if response.status >= 400:
-                    _classify_http_error(response.status)
+                if status >= 400:
+                    _classify_http_error(status)
 
-                return await response.json()
+                return payload
 
             except PermanentError:
                 # Ne pas réessayer : remonter immédiatement
@@ -135,11 +157,7 @@ class MelCollecteAPI:
                         exc,
                     )
                     raise
-            except (
-                aiohttp.ClientConnectorError,
-                aiohttp.ServerDisconnectedError,
-                asyncio.TimeoutError,
-            ) as exc:
+            except (aiohttp.ClientError, asyncio.TimeoutError) as exc:
                 last_exc = exc
                 if attempt < MAX_RETRIES:
                     delay = min(RETRY_BASE_DELAY * (2**attempt), RETRY_MAX_DELAY)
@@ -189,15 +207,16 @@ class MelCollecteAPI:
             self._last_error = str(exc)
             raise
 
-        if not payload or not isinstance(payload, list) or not payload[0]:
+        if not payload or not isinstance(payload, list):
             return None
-        data = payload[0].get("data")
-        if not data:
-            return None
-        features = data.get("features")
+        first = payload[0]
+        data = first.get("data") if isinstance(first, dict) else None
+        features = data.get("features") if isinstance(data, dict) else None
         if not features or not isinstance(features, list):
             return None
         feature = features[0]
+        if not isinstance(feature, dict):
+            return None
         if len(self._geocode_cache) >= MAX_GEOCODE_CACHE_SIZE:
             self._geocode_cache.clear()
         self._geocode_cache[cache_key] = feature
@@ -232,11 +251,7 @@ class MelCollecteAPI:
             self._last_error = str(exc)
             raise
 
-        hits = payload.get("hits", {})
-        hits_list = hits.get("hits")
-        if not hits_list or not isinstance(hits_list, list):
-            return []
-        return [hit.get("_source") for hit in hits_list if hit.get("_source")]
+        return _sources(payload)
 
     async def fetch_alerts(
         self,
@@ -262,11 +277,7 @@ class MelCollecteAPI:
             self._last_error = str(exc)
             raise
 
-        hits = payload.get("hits", {})
-        hits_list = hits.get("hits")
-        if not hits_list or not isinstance(hits_list, list):
-            return []
-        return [hit.get("_source") for hit in hits_list if hit.get("_source")]
+        return _sources(payload)
 
     async def fetch_facilities(
         self,
@@ -292,7 +303,4 @@ class MelCollecteAPI:
             self._last_error = str(exc)
             raise
 
-        hits_list = (payload.get("hits") or {}).get("hits")
-        if not hits_list or not isinstance(hits_list, list):
-            return []
-        return [hit.get("_source") for hit in hits_list if hit.get("_source")]
+        return _sources(payload)

@@ -12,9 +12,13 @@ class DummyResponse:
     def __init__(self, json_data, status=200):
         self._json = json_data
         self.status = status
+        self.headers = {}
 
     async def json(self):
         return self._json
+
+    def release(self):
+        self.released = True
 
     def raise_for_status(self):
         if self.status >= 400:
@@ -265,3 +269,46 @@ class TestFetchAlerts:
         params = call_args[1]["params"]
         size_param = dict(params).get("size")
         assert size_param == "10"
+
+
+class TestRobustness:
+    """Réponses inattendues de la MEL et connexions rendues."""
+
+    @pytest.mark.asyncio
+    async def test_connection_is_released_on_error(self):
+        from custom_components.mel_collecte.const import PermanentError
+
+        response = DummyResponse({}, status=404)
+        session = MagicMock()
+        session.get = AsyncMock(return_value=response)
+        with pytest.raises(PermanentError):
+            await MelCollecteAPI(session).fetch_alerts("876", "X")
+        assert response.released is True
+
+    @pytest.mark.asyncio
+    async def test_connection_is_released_on_success(self):
+        response = DummyResponse({"hits": {"hits": []}})
+        session = MagicMock()
+        session.get = AsyncMock(return_value=response)
+        await MelCollecteAPI(session).fetch_alerts("876", "X")
+        assert response.released is True
+
+    @pytest.mark.asyncio
+    @pytest.mark.parametrize(
+        "payload", [[], None, "texte", {"hits": []}, {"hits": {"hits": ["x", {}]}}]
+    )
+    async def test_unexpected_search_answer_gives_no_result(self, payload):
+        session = MagicMock()
+        session.get = AsyncMock(return_value=DummyResponse(payload))
+        api = MelCollecteAPI(session)
+        assert await api.fetch_waste_collections("876", "X") == []
+        assert await api.fetch_facilities("1394", 71) == []
+
+    @pytest.mark.asyncio
+    @pytest.mark.parametrize(
+        "payload", [["x"], [{"data": "x"}], [{"data": {"features": ["x"]}}]]
+    )
+    async def test_unexpected_geocoder_answer_gives_none(self, payload):
+        session = MagicMock()
+        session.get = AsyncMock(return_value=DummyResponse(payload))
+        assert await MelCollecteAPI(session).geocode_address("ici") is None
