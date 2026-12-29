@@ -105,3 +105,36 @@ def test_open_state_and_next_opening():
 
 def test_next_opening_none_when_never_open():
     assert OpeningHours("Jan-Dec off").next_opening(datetime(2026, 1, 1, 0, 0)) is None
+
+
+# Format publié par la MEL pour les déchèteries mobiles en 2026 : l'année est
+# écrite sur chaque borne de la période.
+MOBILE_2026 = (
+    "2027 off; 2026 Mar 1-2026 Nov 30 Su[1] 09:30-12:30; 2026 May 01 off; "
+    "2026 Nov 11 off; 2026 Jan 01-2026 Feb 28,Dec 01-31 off"
+)
+
+
+def test_year_on_both_bounds_is_read():
+    assert _hours(MOBILE_2026, date(2026, 6, 7)) == [("09:30", "12:30")]
+    assert _hours(MOBILE_2026, date(2026, 6, 14)) == []  # deuxième dimanche
+
+
+def test_dated_period_stays_in_its_year():
+    assert _hours(MOBILE_2026, date(2026, 12, 6)) == []
+    assert _hours(MOBILE_2026, date(2026, 2, 1)) == []
+    assert _hours(MOBILE_2026, date(2027, 6, 6)) == []
+    assert _hours(MOBILE_2026, date(2025, 6, 1)) == []
+
+
+def test_period_across_new_year():
+    spec = "2026 Nov 1-2027 Feb 28 Sa 10:00-12:00"
+    assert _hours(spec, date(2026, 12, 5)) == [("10:00", "12:00")]
+    assert _hours(spec, date(2027, 1, 2)) == [("10:00", "12:00")]
+    assert _hours(spec, date(2027, 3, 6)) == []
+    assert _hours(spec, date(2026, 10, 31)) == []
+
+
+def test_year_with_weekday_only():
+    assert _hours("2026 Su 09:00-12:00", date(2026, 6, 7)) == [("09:00", "12:00")]
+    assert _hours("2026 Su 09:00-12:00", date(2027, 6, 6)) == []
