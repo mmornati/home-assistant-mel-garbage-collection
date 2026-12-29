@@ -1,14 +1,22 @@
 # Release Workflow
 #
-# One job, in this order, so that nothing is published before it is checked:
-#   1. Refuses to run from another branch than main, or with a version that
-#      is not vMAJOR.MINOR.PATCH
-#   2. Runs the linters and the tests
-#   3. Updates manifest.json if the version differs, commits and pushes
-#   4. Creates and pushes the tag (kept if it already exists)
-#   5. Builds the zip from the tagged commit and checks its version
-#   6. Publishes the release with the zip attached, or replaces the zip of
-#      an existing release
+# Two jobs, so that nothing is published before it is checked and so that
+# the job allowed to write never installs anything:
+#
+#   checks  (read-only token)
+#     1. Refuses to run from another branch than main, or with a version
+#        that is not vMAJOR.MINOR.PATCH
+#     2. Picks the commit to release: the head of main, or the commit of the
+#        tag if it already exists (it must then belong to main)
+#     3. Runs the linters and the tests on that commit
+#
+#   release (write token, no package installed)
+#     4. Updates manifest.json if the version differs, commits and pushes
+#     5. Creates and pushes the tag, or checks that the existing one is the
+#        commit that was tested
+#     6. Builds the zip from the tagged commit and checks its version
+#     7. Publishes the release with the zip attached, or replaces the zip
+#        of an existing release
 #
 # Safe to re-run for the same version.
 #
@@ -23,7 +31,7 @@ on:
         type: string
 
 permissions:
-  contents: write
+  contents: read
 
 concurrency:
   group: release
@@ -32,13 +40,15 @@ concurrency:
 env:
   MANIFEST: custom_components/mel_collecte/manifest.json
   ZIP_NAME: mel_collecte.zip
+  # never interpolated into a script: read as "$VERSION" only
+  VERSION: ${{ inputs.version }}
 
 jobs:
-  release:
+  checks:
+    name: Lint and test the commit to release
     runs-on: ubuntu-latest
-    env:
-      # never interpolated into a script: read as "$VERSION" only
-      VERSION: ${{ inputs.version }}
+    outputs:
+      sha: ${{ steps.pick.outputs.sha }}
     steps:
       - name: Check branch and version
         env:
@@ -57,6 +67,21 @@ jobs:
         uses: actions/checkout@fbc6f3992d24b796d5a048ff273f7fcc4a7b6c09  # v5.1.0
         with:
           fetch-depth: 0
+          persist-credentials: false
+
+      - name: Pick the commit to release
+        id: pick
+        run: |
+          if git rev-parse -q --verify "refs/tags/$VERSION^{commit}" >/dev/null; then
+            commit="$(git rev-parse "refs/tags/$VERSION^{commit}")"
+            if ! git merge-base --is-ancestor "$commit" origin/main; then
+              echo "::error::Tag $VERSION points to a commit that is not on main"
+              exit 1
+            fi
+            echo "Tag $VERSION already exists: testing its commit"
+            git checkout --detach "$commit"
+          fi
+          echo "sha=$(git rev-parse HEAD)" >> "$GITHUB_OUTPUT"
 
       - name: Setup Python
         uses: actions/setup-python@ece7cb06caefa5fff74198d8649806c4678c61a1  # v6.3.0
@@ -72,14 +97,38 @@ jobs:
           mypy custom_components
           pytest
 
+  release:
+    name: Tag, build and publish
+    needs: checks
+    runs-on: ubuntu-latest
+    permissions:
+      contents: write
+    env:
+      TESTED_SHA: ${{ needs.checks.outputs.sha }}
+    steps:
+      # the commit that was tested, not whatever main has become since
+      - name: Checkout
+        uses: actions/checkout@fbc6f3992d24b796d5a048ff273f7fcc4a7b6c09  # v5.1.0
+        with:
+          ref: ${{ needs.checks.outputs.sha }}
+          fetch-depth: 0
+
       - name: Configure Git
         run: |
           git config user.name "github-actions[bot]"
           git config user.email "github-actions[bot]@users.noreply.github.com"
 
-      - name: Update version in manifest
+      - name: Tag the release
         run: |
-          python - <<'PY'
+          if git rev-parse -q --verify "refs/tags/$VERSION^{commit}" >/dev/null; then
+            commit="$(git rev-parse "refs/tags/$VERSION^{commit}")"
+            if [ "$commit" != "$TESTED_SHA" ]; then
+              echo "::error::Tag $VERSION moved since the checks ran"
+              exit 1
+            fi
+            echo "Tag $VERSION already exists, building from it"
+          else
+            python3 - <<'PY'
           import json, os, pathlib
 
           path = pathlib.Path(os.environ["MANIFEST"])
@@ -93,20 +142,12 @@ jobs:
                   encoding="utf-8",
               )
           PY
-          if git diff --quiet -- "$MANIFEST"; then
-            echo "Manifest already at $VERSION"
-          else
-            git add "$MANIFEST"
-            git commit -m "Updating to version $VERSION"
-            git push origin HEAD:main
-          fi
-
-      - name: Create and push tag
-        run: |
-          if git ls-remote --exit-code --tags origin "refs/tags/$VERSION" >/dev/null; then
-            echo "Tag $VERSION already exists, building from it"
-            git fetch origin "refs/tags/$VERSION:refs/tags/$VERSION"
-          else
+            if ! git diff --quiet -- "$MANIFEST"; then
+              git add "$MANIFEST"
+              git commit -m "Updating to version $VERSION"
+              # refused if main moved since the checks: nothing untested ships
+              git push origin HEAD:main
+            fi
             git tag "$VERSION"
             git push origin "refs/tags/$VERSION"
           fi
@@ -114,7 +155,7 @@ jobs:
 
       - name: Build and check the zip
         run: |
-          python - <<'PY'
+          python3 - <<'PY'
           import json, os, pathlib, sys
 
           version = json.loads(pathlib.Path(os.environ["MANIFEST"]).read_text())["version"]
@@ -142,7 +183,7 @@ jobs:
           fi
 
       - name: Upload zip as artifact
-        uses: actions/upload-artifact@330a01c490aca151604b8cf639adc76d48f6c5d4  # v5.0.0
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9  # v7.0.2
         with:
           name: mel_collecte-${{ github.run_id }}
           path: mel_collecte.zip
