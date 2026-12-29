@@ -265,13 +265,22 @@ class OpeningHours:
         now = moment.time()
         return any(start <= now < end for start, end in self.intervals(moment.date()))
 
+    def current(self, moment: datetime) -> tuple[datetime, datetime] | None:
+        """Plage d'ouverture en cours à cet instant, s'il y en a une."""
+        now = moment.time()
+        day = moment.date()
+        for start, end in self.intervals(day):
+            if start <= now < end:
+                return (
+                    datetime.combine(day, start, tzinfo=moment.tzinfo),
+                    datetime.combine(day, end, tzinfo=moment.tzinfo),
+                )
+        return None
+
     def closes_at(self, moment: datetime) -> datetime | None:
         """Heure de fermeture si le lieu est ouvert à cet instant."""
-        now = moment.time()
-        for start, end in self.intervals(moment.date()):
-            if start <= now < end:
-                return datetime.combine(moment.date(), end, tzinfo=moment.tzinfo)
-        return None
+        current = self.current(moment)
+        return current[1] if current else None
 
     def next_opening(
         self, moment: datetime, horizon_days: int = 400

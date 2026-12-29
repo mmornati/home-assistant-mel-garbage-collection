@@ -147,9 +147,10 @@ def next_mobile_visit(
     best: tuple[dict[str, Any], datetime, datetime] | None = None
     for place in places:
         hours = facility_hours(place)
-        current_end = hours.closes_at(now)
-        if current_end is not None:
-            return place, now, current_end
+        current = hours.current(now)
+        if current is not None:
+            # le début réel du passage : l'état ne change pas à chaque lecture
+            return place, current[0], current[1]
         upcoming = hours.next_opening(now)
         if upcoming and (best is None or upcoming[0] < best[1]):
             best = (place, upcoming[0], upcoming[1])

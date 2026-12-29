@@ -3,7 +3,6 @@ pytest-asyncio
 ruff
 black
 mypy
-async-timeout
 voluptuous
 
 pyyaml

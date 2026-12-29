@@ -141,18 +141,20 @@ class MelCollecteCoordinator(DataUpdateCoordinator[dict[str, Any]]):
         parsed_collections: list[dict[str, Any]] = []
 
         for collection in collections:
-            collection_types = collection.get("metas", {}).get("garbage_types", [])
+            metas = collection.get("metas") or {}
+            collection_types = metas.get("garbage_types") or []
             if self._visible_types and all(
                 t not in self._visible_types for t in collection_types
             ):
                 continue
 
-            schedules = collection.get("schedules", [])
             occurrences = []
-            for schedule in schedules:
-                opening_hours = schedule.get("opening_hours")
+            has_schedule = False
+            for schedule in collection.get("schedules") or []:
+                opening_hours = (schedule or {}).get("opening_hours")
                 if not opening_hours:
                     continue
+                has_schedule = True
                 occurrences.extend(parse_schedule(opening_hours, now, horizon))
 
             friendly_types = [
@@ -165,15 +167,11 @@ class MelCollecteCoordinator(DataUpdateCoordinator[dict[str, Any]]):
                     "name": collection.get("name"),
                     "garbage_types": collection_types,
                     "garbage_types_friendly": friendly_types,
-                    "collection_mode": collection.get("metas", {}).get(
-                        "collection_mode"
-                    ),
-                    "accepted_waste": collection.get("metas", {}).get(
-                        "accepted_waste", []
-                    ),
-                    "rejected_waste": collection.get("metas", {}).get(
-                        "rejected_waste", []
-                    ),
+                    "collection_mode": metas.get("collection_mode"),
+                    "accepted_waste": metas.get("accepted_waste") or [],
+                    "rejected_waste": metas.get("rejected_waste") or [],
+                    # faux pour les fiches d'apport volontaire, sans passage
+                    "has_schedule": has_schedule,
                     "occurrences": occurrences,
                 }
             )
@@ -193,9 +191,7 @@ class MelCollecteCoordinator(DataUpdateCoordinator[dict[str, Any]]):
                         "collection_id": collection.get("id"),
                         "garbage_types": event_types,
                         "garbage_types_friendly": friendly_event_types,
-                        "collection_mode": collection.get("metas", {}).get(
-                            "collection_mode"
-                        ),
+                        "collection_mode": metas.get("collection_mode"),
                         "start": dt_util.as_utc(occurrence["start"]),
                         "end": dt_util.as_utc(occurrence["end"]),
                         "name": collection.get("name"),
@@ -211,7 +207,7 @@ class MelCollecteCoordinator(DataUpdateCoordinator[dict[str, Any]]):
                 "name": alert.get("name"),
                 "alert_type": alert.get("alert_type"),
                 "alert_type_friendly": alert_label(
-                    alert.get("alert_type", ""), self.language
+                    alert.get("alert_type") or "", self.language
                 ),
                 "blurb": alert.get("blurb"),
                 "text": _plain_text(alert.get("blurb")),

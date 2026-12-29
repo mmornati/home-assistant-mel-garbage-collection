@@ -547,3 +547,69 @@ class TestSensorEdgeCases:
         assert (("mel_collecte", "test_entry_123")) in device_info.identifiers
         assert device_info.name == "Collectes MEL"
         assert device_info.manufacturer == "Publidata / MEL"
+
+
+class TestTypeSensorsCreation:
+    """Un capteur par type réellement collecté, pas par fiche d'information."""
+
+    def _setup(self, collections, registered=()):
+        import asyncio
+        from types import SimpleNamespace as NS
+        from custom_components.mel_collecte import sensor
+        from custom_components.mel_collecte.const import DATA_COORDINATOR, DOMAIN
+        from homeassistant.helpers import entity_registry as er
+
+        coordinator = NS(
+            data={"collections": collections, "events": []}, _visible_types=[]
+        )
+        entry = NS(entry_id="abc", options={}, data={})
+        hass = NS(data={DOMAIN: {"abc": {DATA_COORDINATOR: coordinator}}})
+        registry = er.async_get(hass)
+        registry.items = [
+            NS(
+                domain="sensor",
+                unique_id=unique_id,
+                entity_id=f"sensor.{unique_id}",
+                config_entry_id="abc",
+            )
+            for unique_id in registered
+        ]
+        added: list = []
+        asyncio.run(sensor.async_setup_entry(hass, entry, added.extend))
+        return {entity.unique_id for entity in added}, registry.removed
+
+    def test_drop_off_sheets_get_no_sensor(self):
+        created, _ = self._setup(
+            [
+                {"garbage_types": ["omr"], "has_schedule": True},
+                {"garbage_types": ["pile"], "has_schedule": False},
+                {"garbage_types": ["emb"]},  # données d'une ancienne version
+            ]
+        )
+        assert "abc_type_omr" in created and "abc_type_omr_days" in created
+        assert "abc_type_emb" in created
+        assert not any("pile" in unique_id for unique_id in created)
+
+    def test_a_type_collected_elsewhere_keeps_its_sensor(self):
+        """Fiche sans passage et collecte avec passage pour le même type."""
+        created, _ = self._setup(
+            [
+                {"garbage_types": ["omr"], "has_schedule": False},
+                {"garbage_types": ["omr"], "has_schedule": True},
+            ]
+        )
+        assert "abc_type_omr" in created
+
+    def test_stale_sensors_leave_the_registry(self):
+        _, removed = self._setup(
+            [{"garbage_types": ["omr"], "has_schedule": True}],
+            registered=[
+                "abc_type_omr",
+                "abc_type_omr_days",
+                "abc_type_pile",
+                "abc_type_pile_days",
+                "abc_next_collection",
+                "autre_type_pile",
+            ],
+        )
+        assert sorted(removed) == ["sensor.abc_type_pile", "sensor.abc_type_pile_days"]

@@ -14,8 +14,6 @@
   "iot_class": "cloud_polling",
   "issue_tracker": "https://github.com/mmornati/home-assistant-mel-garbage-collection/issues",
   "quality_scale": "platinum",
-  "requirements": [
-    "async-timeout>=3.0,<5.0"
-  ],
+  "requirements": [],
   "version": "1.7.0"
 }

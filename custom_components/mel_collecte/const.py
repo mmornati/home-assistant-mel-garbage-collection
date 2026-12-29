@@ -5,6 +5,8 @@ DATA_COORDINATOR = "coordinator"
 
 EVENT_COLLECTION_UPCOMING = "collection_upcoming"
 DEFAULT_COLLECTION_OFFSET = 24
+MIN_COLLECTION_OFFSET = 1
+MAX_COLLECTION_OFFSET = 168
 
 GEO_URL = "https://api.publidata.io/v2/geocoder"
 SEARCH_URL = "https://api.publidata.io/v2/search"
@@ -16,7 +18,11 @@ FACILITIES_INSTANCE_ID = "1394"
 DROP_OFF_INSTANCE_ID = "898"
 
 DEFAULT_UPDATE_INTERVAL = 7
+MIN_UPDATE_INTERVAL = 1
+MAX_UPDATE_INTERVAL = 30
 DEFAULT_LOOKAHEAD_DAYS = 90
+MIN_LOOKAHEAD_DAYS = 7
+MAX_LOOKAHEAD_DAYS = 366
 DEFAULT_VISIBLE_TYPES: list[str] = []
 
 CONF_LANGUAGE = "language"
@@ -112,12 +118,14 @@ ALERT_TYPE_LABELS = {
     "danger": "⚠️ Alerte",
     "warning": "⚡ Avertissement",
     "info": "ℹ️ Information",
+    "success": "ℹ️ Information",
 }
 
 ALERT_TYPE_LABELS_EN = {
     "danger": "⚠️ Alert",
     "warning": "⚡ Warning",
     "info": "ℹ️ Information",
+    "success": "ℹ️ Information",
 }
 
 
@@ -135,6 +143,7 @@ def garbage_color(code: str) -> str:
 def alert_label(alert_type: str, locale: str = "fr") -> str:
     """Retourne un libellé humain pour le type d'alerte."""
     labels = ALERT_TYPE_LABELS_EN if locale == "en" else ALERT_TYPE_LABELS
+    alert_type = alert_type or ""
     return labels.get(alert_type.lower(), alert_type.capitalize())
 
 
