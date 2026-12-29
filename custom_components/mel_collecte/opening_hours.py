@@ -4,6 +4,7 @@ Seule la partie du format réellement publiée pour les déchèteries est géré
 
     Apr-Oct Mo-Sa 07:30-19:00; Apr-Oct Su 08:00-13:00; 2025 Jan 09 off
     Jan-Feb,Dec off; May 01 off; Mar 1-Nov 30 Su[1] 09:30-12:30; PH off
+    2027 off; 2026 Mar 1-2026 Nov 30 Su[1] 09:30-12:30; 2026 Jan 01-2026 Feb 28,Dec 01-31 off
     24/7
 
 Comme dans le format d'origine, une règle écrite plus loin remplace les
@@ -27,10 +28,14 @@ MONTHS = {
 WEEKDAYS = {"Mo": 0, "Tu": 1, "We": 2, "Th": 3, "Fr": 4, "Sa": 5, "Su": 6}
 
 _TIME_RANGE = re.compile(r"^(\d{1,2}):(\d{2})-(\d{1,2}):(\d{2})$")
-_DATE_PART = re.compile(r"^([A-Z][a-z]{2})(?: (\d{1,2}))?$")
+_DATE_PART = re.compile(r"^(?:(\d{4}) )?([A-Z][a-z]{2})(?: (\d{1,2}))?$")
+_DAY_ONLY = re.compile(r"^\d{1,2}$")
 _WEEKDAY_PART = re.compile(r"^([A-Z][a-z])(?:-([A-Z][a-z]))?(?:\[([\d,]+)\])?$")
 
 Interval = tuple[time, time]
+MonthDay = tuple[int, int]
+# bornes (mois, jour) incluses ; années (début, fin) si la période en porte
+DateRange = tuple[MonthDay, MonthDay, tuple[int, int] | None]
 
 
 @dataclass
@@ -38,10 +43,8 @@ class Rule:
     """Une règle : les jours couverts et les heures d'ouverture ces jours-là."""
 
     year: int | None = None
-    # périodes de l'année, bornes (mois, jour) incluses
-    date_ranges: list[tuple[tuple[int, int], tuple[int, int]]] = field(
-        default_factory=list
-    )
+    # périodes couvertes ; sans année, elles reviennent tous les ans
+    date_ranges: list[DateRange] = field(default_factory=list)
     # jour de la semaine -> rangs dans le mois (vide : toutes les semaines)
     weekdays: dict[int, set[int]] = field(default_factory=dict)
     public_holidays: bool = False
@@ -52,8 +55,7 @@ class Rule:
         if self.year is not None and day.year != self.year:
             return False
         if self.date_ranges and not any(
-            _in_range((day.month, day.day), start, end)
-            for start, end in self.date_ranges
+            _range_covers(day, date_range) for date_range in self.date_ranges
         ):
             return False
         if self.public_holidays and not self.weekdays:
@@ -71,6 +73,13 @@ def _in_range(value: tuple[int, int], start: tuple[int, int], end: tuple[int, in
     if start <= end:
         return start <= value <= end
     return value >= start or value <= end  # période à cheval sur le nouvel an
+
+
+def _range_covers(day: date, date_range: DateRange) -> bool:
+    start, end, years = date_range
+    if years is None:
+        return _in_range((day.month, day.day), start, end)
+    return (years[0], *start) <= (day.year, day.month, day.day) <= (years[1], *end)
 
 
 def _easter(year: int) -> date:
@@ -109,20 +118,45 @@ def is_public_holiday(day: date) -> bool:
     }
 
 
-def _parse_dates(text: str) -> list[tuple[tuple[int, int], tuple[int, int]]] | None:
-    """Lit « Apr-Oct », « Jan-Feb,Dec », « Mar 1-Nov 30 » ou « May 01 »."""
-    ranges = []
+def _parse_dates(text: str) -> list[DateRange] | None:
+    """Lit « Apr-Oct », « Jan-Feb,Dec », « Mar 1-Nov 30 », « May 01 », « Dec 01-31 ».
+
+    Chaque borne peut porter une année : « 2026 Mar 1-2026 Nov 30 ». Une période
+    sans année, écrite après une période datée, reprend la même année.
+    """
+    ranges: list[DateRange] = []
+    inherited: int | None = None
     for chunk in text.split(","):
-        bounds = [_DATE_PART.match(part.strip()) for part in chunk.split("-")]
-        if not bounds or len(bounds) > 2 or not all(bounds):
+        parts = [part.strip() for part in chunk.split("-")]
+        if len(parts) > 2:
             return None
-        if any(match.group(1) not in MONTHS for match in bounds if match):
+        first = _DATE_PART.match(parts[0])
+        if not first or first.group(2) not in MONTHS:
             return None
-        first, last = bounds[0], bounds[-1]
-        assert first and last
-        start = (MONTHS[first.group(1)], int(first.group(2) or 1))
-        end = (MONTHS[last.group(1)], int(last.group(2) or 31))
-        ranges.append((start, end))
+        month = MONTHS[first.group(2)]
+        start = (month, int(first.group(3) or 1))
+        end = (month, int(first.group(3) or 31))
+        first_year = int(first.group(1)) if first.group(1) else None
+        last_year = first_year
+        if len(parts) == 2:
+            if _DAY_ONLY.match(parts[1]):  # « Dec 01-31 » : même mois
+                end = (month, int(parts[1]))
+            else:
+                last = _DATE_PART.match(parts[1])
+                if not last or last.group(2) not in MONTHS:
+                    return None
+                end = (MONTHS[last.group(2)], int(last.group(3) or 31))
+                if last.group(1):
+                    last_year = int(last.group(1))
+        if first_year is None:
+            first_year = last_year if last_year is not None else inherited
+        if last_year is None:
+            last_year = first_year
+        years = None
+        if first_year is not None and last_year is not None:
+            years = (first_year, last_year)
+            inherited = last_year
+        ranges.append((start, end, years))
     return ranges
 
 
@@ -176,13 +210,13 @@ def _parse_rule(text: str) -> Rule | None:
     else:
         return None
 
-    if tokens and re.fullmatch(r"\d{4}", tokens[0]):
-        rule.year = int(tokens.pop(0))
     if tokens and tokens[-1] == "PH":
         rule.public_holidays = True
         tokens.pop()
     elif tokens and (_parse_weekdays(tokens[-1]) is not None):
         rule.weekdays = _parse_weekdays(tokens.pop()) or {}
+    if len(tokens) == 1 and re.fullmatch(r"\d{4}", tokens[0]):
+        rule.year = int(tokens.pop())
     if tokens:
         dates = _parse_dates(" ".join(tokens))
         if dates is None:
