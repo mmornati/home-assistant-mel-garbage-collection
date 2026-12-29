@@ -5,7 +5,7 @@
   "country": [
     "FR"
   ],
-  "homeassistant": "2024.6.0",
+  "homeassistant": "2024.7.0",
   "zip_release": true,
   "filename": "mel_collecte.zip"
 }

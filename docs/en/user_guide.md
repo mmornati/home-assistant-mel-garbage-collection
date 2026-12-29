@@ -1,4 +1,6 @@
-# Intégration Home Assistant – MEL Waste Collections
+# Home Assistant integration – MEL Waste Collections
+
+> This guide covers manual installation, the calendar and Trash Card. The dashboard cards shipped with the integration, the recycling centres and the automation blueprints are described on the [documentation site](https://mmornati.github.io/home-assistant-mel-garbage-collection/) (in French).
 
 This documentation explains how to install and configure the `mel_collecte` custom component, and how to display collections in the Home Assistant interface (calendar and Trash Card).
 
@@ -6,7 +8,7 @@ This documentation explains how to install and configure the `mel_collecte` cust
 
 ## 1. Prerequisites
 
-- Home Assistant Core, OS or Supervised (version ≥ 2024.6 recommended).
+- Home Assistant Core, OS or Supervised (version ≥ 2024.7 recommended).
 - Access to the `config/` directory of your instance (Samba, VS Code, SSH…).
 - Internet connection to query the Publidata API of the European Metropolis of Lille.
 
@@ -48,7 +50,7 @@ The integration allows you to customize several parameters after the initial add
 2. Click **"Configure"** next to the integration.
 3. The available options are:
    - **Update interval**: data refresh frequency in days (1-30, default: 7).
-   - **Forecast window**: number of days to look ahead for collection events (7-365, default: 90).
+   - **Forecast window**: number of days to look ahead for collection events (7-366, default: 90).
    - **Visible waste types**: selection of waste types to display. If no type is selected, all types are displayed (default behavior).
    - **Labels language**: `Français` (default) or `English`. Applies to sensor names, waste types, alerts, calendar events and units, independently of the Home Assistant language.
 
@@ -58,19 +60,22 @@ The integration allows you to customize several parameters after the initial add
 
 ## 5. Available Entities
 
-- `calendar.collectes_des_dechets`: calendar containing all upcoming collections (90-day rolling window).
-- `sensor.prochaine_collecte`: ISO date/time of the next collection, with attributes:
+- `calendar.collectes_mel_collectes_des_dechets`: calendar containing all upcoming collections (90-day rolling window).
+- `sensor.collectes_mel_prochaine_collecte`: ISO date/time of the next collection, with attributes:
   - `types` (raw codes `omr`, `dv`, `enc`, …),
   - `types_friendly` (French labels: "Ordures ménagères résiduelles", "Déchets verts"…),
   - `mode` (pickup, drop-off, appointment…),
   - `debut` / `fin`.
-- `sensor.jours_avant_prochaine_collecte`: indicates the integer number of days remaining until the next collection.
-- `sensor.collecte_<type>`: one sensor per detected type (`sensor.collecte_dechets_verts`, etc.).
-- `sensor.alertes_collecte`: number of active collection service alerts, with attributes:
+- `sensor.collectes_mel_jours_avant_prochaine_collecte`: indicates the integer number of days remaining until the next collection.
+- `sensor.collectes_mel_collecte_<type>`: one sensor per detected type (`sensor.collectes_mel_collecte_dechets_verts`, etc.).
+- `sensor.collectes_mel_alertes_collecte`: number of active collection service alerts, with attributes:
   - `alerts`: complete list of alerts with details (id, name, type, message, dates),
   - `last_alert_name`: title of the last alert,
-  - `last_alert_type`: type of the last alert (`danger`, `warning`, `info`),
-  - `last_alert_message`: HTML content of the last alert.
+  - `last_alert_type`: type of the last alert (`danger`, `warning`, `info`, `success`),
+  - `last_alert_message`: HTML content of the last alert,
+  - `last_alert_text`: the same message, without tags.
+
+A per-type sensor is only created for waste that is collected at the address. The entity IDs above are those of a French-language setup: yours are listed on the **Collectes MEL** device page.
 
 All sensors are automatically updated according to the configured interval + on startup.
 
@@ -81,7 +86,7 @@ All sensors are automatically updated according to the configured interval + on 
 ### 6.1 Internal Calendar
 
 1. Go to `Dashboards → Add Card → Calendar`.
-2. Select `calendar.collectes_des_dechets`.
+2. Select `calendar.collectes_mel_collectes_des_dechets`.
 3. The calendar displays all generated collections (up to the configured forecast window).
 
 ### 6.2 Trash Card
@@ -95,14 +100,14 @@ For a more visual presentation, you can use the community **Trash Card** ([idaho
 
 #### Configuration with `mel_collecte`
 
-The `calendar.collectes_des_dechets` calendar is used as the source. Events are created with readable French labels: "Ordures ménagères résiduelles", "Déchets verts", "Emballages recyclables", etc.
+The `calendar.collectes_mel_collectes_des_dechets` calendar is used as the source. Events are created with readable French labels: "Ordures ménagères résiduelles", "Déchets verts", "Emballages recyclables", etc.
 
 Example YAML configuration:
 
 ```yaml
 type: custom:trash-card
 entities:
-  - calendar.collectes_des_dechets
+  - calendar.collectes_mel_collectes_des_dechets
 next_days: 120
 pattern:
   - label: Residual waste
@@ -152,11 +157,11 @@ To display collection service alerts, use a Markdown card:
 type: markdown
 title: 🚨 Collection Alerts
 content: |
-  {% set alerts = state_attr('sensor.alertes_collecte', 'alerts') %}
+  {% set alerts = state_attr('sensor.collectes_mel_alertes_collecte', 'alerts') %}
   {% if alerts and alerts | length > 0 %}
     {% for alert in alerts %}
   ### {{ alert.type_friendly }} – {{ alert.name }}
-  {{ alert.message | regex_replace('<[^>]+>', '') | truncate(200) }}
+  {{ alert.text | truncate(200) }}
 
   *Published on {{ alert.published_at[:10] }}*
 
@@ -178,7 +183,7 @@ This card displays all active alerts with their type (⚠️ Alert, ℹ️ Infor
 The integration automatically triggers a `mel_collecte.collection_upcoming` event when a collection is approaching. This allows you to create simple automations without using templates.
 
 **Configuring the delay:**
-By default, the event is triggered 24 hours before the collection starts. You can modify this delay via the `mel_collecte.set_collection_offset` service:
+By default, the event is triggered 24 hours before the collection starts. You can modify this delay (1 to 168 hours) via the `mel_collecte.set_collection_offset` service; the setting is kept after a restart:
 ```yaml
 service: mel_collecte.set_collection_offset
 data:
@@ -201,8 +206,8 @@ automation:
 ```
 
 ### 7.2 Other Automations
-- **Day-before notification**: trigger at 8 PM if `sensor.collecte_dechets_verts_dans` is at 1.
-- **Voice reminder**: use `sensor.prochaine_collecte` in a TTS script.
+- **Day-before notification**: trigger at 8 PM if `sensor.collectes_mel_collecte_dechets_verts_dans` is at 1.
+- **Voice reminder**: use `sensor.collectes_mel_prochaine_collecte` in a TTS script.
 - **Bin management**: combine with an `input_boolean` to know which bin was put out.
 
 ---
@@ -228,7 +233,7 @@ In case of HTTP **429 (Too Many Requests)**, the `Retry-After` header is respect
 
 After exhausting all retries, the coordinator marks the update as failed but does not crash Home Assistant. The next scheduled update will start from the beginning.
 
-**Data freshness tracking**: the `last_update_success` attribute (available in `Developer Tools → States` on each entity) indicates the ISO timestamp of the last successful retrieval. If this value is old while the integration appears active, check the logs for repeated transient errors.
+**Data freshness tracking**: the `derniere_mise_a_jour` attribute of the calendar (visible in `Developer Tools → States`) indicates the ISO timestamp of the last successful retrieval. If this value is old while the integration appears active, check the logs for repeated transient errors.
 
 **Consulting logs**: transient errors are logged at the `WARNING` level (not `ERROR`), which allows you to filter them easily in `Settings → System → Logs`.
 

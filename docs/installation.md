@@ -5,7 +5,7 @@ description: Installer MEL Collecte dans Home Assistant avec HACS et configurer 
 
 # Installation
 
-Il faut Home Assistant 2024.6 ou plus récent, et une adresse dans l'une des 95 communes de la Métropole Européenne de Lille.
+Il faut Home Assistant 2024.7 ou plus récent, et une adresse dans l'une des 95 communes de la Métropole Européenne de Lille.
 
 ## 1. Installer avec HACS
 
@@ -51,8 +51,8 @@ Ouvrez un tableau de bord, passez en mode édition, **Ajouter une carte**, puis 
 
 | Option | Rôle | Par défaut |
 |---|---|---|
-| Intervalle de mise à jour | Nombre de jours entre deux lectures des données de la MEL | 7 |
-| Horizon de prévision | Nombre de jours de collectes calculés à l'avance | 90 |
+| Intervalle de mise à jour | Nombre de jours entre deux lectures des données de la MEL, de 1 à 30 | 7 |
+| Horizon de prévision | Nombre de jours de collectes calculés à l'avance, de 7 à 366 | 90 |
 | Types visibles | Codes des types à garder (`omr`, `emb`, `dv`…), séparés par des virgules. Vide : tous | vide |
 | Langue des libellés | Langue des noms de capteurs, des types de déchets et des cartes | Français |
 

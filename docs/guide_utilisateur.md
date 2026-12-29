@@ -1,12 +1,14 @@
 # Intégration Home Assistant – Collectes MEL
 
+> Ce guide couvre l'installation manuelle, le calendrier et Trash Card. Les cartes livrées avec l'intégration, les déchèteries et les modèles d'automatisation sont décrits sur le [site de documentation](https://mmornati.github.io/home-assistant-mel-garbage-collection/).
+
 Cette documentation explique comment installer et configurer le composant personnalisé `mel_collecte`, puis comment afficher les collectes dans l'interface Home Assistant (calendrier et carte Trash Card).
 
 ---
 
 ## 1. Pré-requis
 
-- Home Assistant Core, OS ou Supervised (version ≥ 2024.6 recommandée).
+- Home Assistant Core, OS ou Supervised (version ≥ 2024.7 recommandée).
 - Accès au répertoire `config/` de votre instance (Samba, VS Code, SSH…).
 - Connexion Internet pour interroger l'API Publidata de la Métropole Européenne de Lille.
 
@@ -48,7 +50,7 @@ L'intégration permet de personnaliser plusieurs paramètres après l'ajout init
 2. Cliquer sur **"Configurer"** à côté de l'intégration.
 3. Les options disponibles sont :
    - **Intervalle de mise à jour** : fréquence de rafraîchissement des données en jours (1-30, défaut : 7).
-   - **Fenêtre de prévision** : nombre de jours à avancer pour les événements de collecte (7-365, défaut : 90).
+   - **Fenêtre de prévision** : nombre de jours à avancer pour les événements de collecte (7-366, défaut : 90).
    - **Types de déchets visibles** : sélection des types de déchets à afficher. Si aucun type n'est sélectionné, tous les types sont affichés (comportement par défaut).
    - **Langue des libellés** : `Français` (défaut) ou `English`. S'applique aux noms des capteurs, aux types de déchets, aux alertes, aux événements du calendrier et aux unités, indépendamment de la langue de Home Assistant.
 
@@ -58,19 +60,22 @@ L'intégration permet de personnaliser plusieurs paramètres après l'ajout init
 
 ## 5. Entités disponibles
 
-- `calendar.collectes_des_dechets` : calendrier contenant toutes les collectes à venir (90 jours glissants).
-- `sensor.prochaine_collecte` : date/heure ISO de la prochaine collecte, avec attributs :
+- `calendar.collectes_mel_collectes_des_dechets` : calendrier contenant toutes les collectes à venir (90 jours glissants).
+- `sensor.collectes_mel_prochaine_collecte` : date/heure ISO de la prochaine collecte, avec attributs :
   - `types` (codes bruts `omr`, `dv`, `enc`, …),
   - `types_friendly` (libellés français : "Ordures ménagères résiduelles", "Déchets verts"…),
   - `mode` (ramassage, dépôt, RDV…),
   - `debut` / `fin`.
-- `sensor.jours_avant_prochaine_collecte` : indique le nombre entier de jours restants avant la prochaine collecte.
-- `sensor.collecte_<type>` : un capteur par type détecté (`sensor.collecte_dechets_verts`, etc.).
-- `sensor.alertes_collecte` : nombre d'alertes actives du service de collecte, avec attributs :
+- `sensor.collectes_mel_jours_avant_prochaine_collecte` : indique le nombre entier de jours restants avant la prochaine collecte.
+- `sensor.collectes_mel_collecte_<type>` : un capteur par type détecté (`sensor.collectes_mel_collecte_dechets_verts`, etc.).
+- `sensor.collectes_mel_alertes_collecte` : nombre d'alertes actives du service de collecte, avec attributs :
   - `alerts` : liste complète des alertes avec détails (id, nom, type, message, dates),
   - `last_alert_name` : titre de la dernière alerte,
-  - `last_alert_type` : type de la dernière alerte (`danger`, `warning`, `info`),
-  - `last_alert_message` : contenu HTML de la dernière alerte.
+  - `last_alert_type` : type de la dernière alerte (`danger`, `warning`, `info`, `success`),
+  - `last_alert_message` : contenu HTML de la dernière alerte,
+  - `last_alert_text` : le même message, sans balises.
+
+Un capteur par type n'est créé que pour les déchets qui ont un passage à l'adresse. Les identifiants ci-dessus sont ceux d'une installation en français : les vôtres sont visibles sur la page de l'appareil **Collectes MEL**.
 
 Tous les capteurs sont mis à jour automatiquement selon l'intervalle configuré + au démarrage.
 
@@ -81,7 +86,7 @@ Tous les capteurs sont mis à jour automatiquement selon l'intervalle configuré
 ### 6.1 Agenda interne
 
 1. Aller dans `Tableaux de bord → Ajouter une carte → Agenda`.
-2. Sélectionner `calendar.collectes_des_dechets`.
+2. Sélectionner `calendar.collectes_mel_collectes_des_dechets`.
 3. Le calendrier affiche toutes les collectes générées (jusqu'à la fenêtre de prévision configurée).
 
 ### 6.2 Carte Trash Card
@@ -95,14 +100,14 @@ Pour une présentation plus visuelle, vous pouvez utiliser la carte communautair
 
 #### Configuration avec `mel_collecte`
 
-Le calendrier `calendar.collectes_des_dechets` est utilisé comme source. Les'événements sont créés avec des libellés français lisibles : "Ordures ménagères résiduelles", "Déchets verts", "Emballages recyclables", etc.
+Le calendrier `calendar.collectes_mel_collectes_des_dechets` est utilisé comme source. Les'événements sont créés avec des libellés français lisibles : "Ordures ménagères résiduelles", "Déchets verts", "Emballages recyclables", etc.
 
 Exemple de configuration YAML :
 
 ```yaml
 type: custom:trash-card
 entities:
-  - calendar.collectes_des_dechets
+  - calendar.collectes_mel_collectes_des_dechets
 next_days: 120
 pattern:
   - label: Ordures ménagères
@@ -152,11 +157,11 @@ Pour afficher les alertes du service de collecte, utilisez une carte Markdown :
 type: markdown
 title: 🚨 Alertes collecte
 content: |
-  {% set alerts = state_attr('sensor.alertes_collecte', 'alerts') %}
+  {% set alerts = state_attr('sensor.collectes_mel_alertes_collecte', 'alerts') %}
   {% if alerts and alerts | length > 0 %}
     {% for alert in alerts %}
   ### {{ alert.type_friendly }} – {{ alert.name }}
-  {{ alert.message | regex_replace('<[^>]+>', '') | truncate(200) }}
+  {{ alert.text | truncate(200) }}
 
   *Publié le {{ alert.published_at[:10] }}*
 
@@ -178,7 +183,7 @@ Cette carte affiche toutes les alertes actives avec leur type (⚠️ Alerte, �
 L'intégration déclenche automatiquement un événement `mel_collecte.collection_upcoming` lorsqu'une collecte approche. Cela permet de créer des automatisations simples sans utiliser de modèles (templates).
 
 **Configuration du délai :**
-Par défaut, l'événement est déclenché 24 heures avant le début de la collecte. Vous pouvez modifier ce délai via le service `mel_collecte.set_collection_offset` :
+Par défaut, l'événement est déclenché 24 heures avant le début de la collecte. Vous pouvez modifier ce délai (de 1 à 168 heures) via le service `mel_collecte.set_collection_offset` ; le réglage est conservé après un redémarrage :
 ```yaml
 service: mel_collecte.set_collection_offset
 data:
@@ -201,8 +206,8 @@ automation:
 ```
 
 ### 7.2 Autres automatisations
-- **Notification la veille** : déclencher à 20h si `sensor.collecte_dechets_verts_dans` est à 1.
-- **Rappel vocal** : utiliser `sensor.prochaine_collecte` dans un script TTS.
+- **Notification la veille** : déclencher à 20h si `sensor.collectes_mel_collecte_dechets_verts_dans` est à 1.
+- **Rappel vocal** : utiliser `sensor.collectes_mel_prochaine_collecte` dans un script TTS.
 - **Gestion des bacs** : combiner avec un `input_boolean` pour savoir quel bac est sorti.
 
 ---
@@ -228,7 +233,7 @@ En cas de code HTTP **429 (Too Many Requests)**, l'en-tête `Retry-After` est re
 
 Après épuisement de toutes les tentatives, le coordinateur marque la mise à jour comme échouée mais ne plante pas Home Assistant. La prochaine mise à jour planifiée repartira du début.
 
-**Suivi de la fraîcheur des données** : l'attribut `last_update_success` (disponible dans `Outils de développement → États` sur chaque entité) indique l'horodatage ISO de la dernière récupération réussie. Si cette valeur est ancienne alors que l'intégration semble active, vérifier le journal pour des erreurs transitoires répétées.
+**Suivi de la fraîcheur des données** : l'attribut `derniere_mise_a_jour` du calendrier (visible dans `Outils de développement → États`) indique l'horodatage ISO de la dernière lecture réussie. Si cette valeur est ancienne alors que l'intégration semble active, vérifier le journal pour des erreurs transitoires répétées.
 
 **Consulter les journaux** : les erreurs transitoires sont consignées au niveau `WARNING` (pas `ERROR`), ce qui permet de les filtrer facilement dans `Paramètres → Système → Journaux`.
 
